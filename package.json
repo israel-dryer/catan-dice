@@ -2,7 +2,7 @@
   "name": "catan-dice",
   "version": "1.0.0",
   "author": "Israel Dryer",
-  "homepage": "https://catandice.tallypad.net",
+  "homepage": "https://catan.izzybit.com",
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
