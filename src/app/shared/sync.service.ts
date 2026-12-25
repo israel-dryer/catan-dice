@@ -8,22 +8,30 @@ import {
   query,
   Unsubscribe
 } from 'firebase/firestore';
-import {firestore} from './firebase';
+import {auth, firestore} from './firebase';
 import {AuthService} from './auth.service';
 import {db} from './database';
+import {mergeGameData} from './merge';
+import {StatisticsService} from './statistics.service';
 import {Game, Player, Roll, Settings} from './types';
 
 const APP_PREFIX = 'catandice';
+// Account the local data was last synced with
+const SYNCED_UID_KEY = 'CatanDice.syncedUid';
+// Account whose cloud data still has to be merged into the local data
+const PENDING_MERGE_KEY = 'CatanDice.pendingMergeUid';
 
 @Injectable({
   providedIn: 'root'
 })
 export class SyncService {
   private readonly authService = inject(AuthService);
+  private readonly statisticsService = inject(StatisticsService);
   private unsubscribers: Unsubscribe[] = [];
+  private loginSync?: Promise<void>;
 
   private getUserCollection(collectionName: string) {
-    const uid = this.authService.getUserId();
+    const uid = this.authService.getUserId() ?? auth.currentUser?.uid;
     if (!uid) throw new Error('User not authenticated');
     // Path: users/{uid}/{app}-{collection} e.g. users/abc123/catandice-players
     return collection(firestore, 'users', uid, `${APP_PREFIX}-${collectionName}`);
@@ -49,10 +57,35 @@ export class SyncService {
     return obj;
   }
 
+  // Firestore doesn't support nested arrays, so the fair dice pairs are stored as JSON
+  private gameToCloud(game: Game): any {
+    const cleaned = this.cleanForFirestore(game);
+    if (cleaned.state) {
+      cleaned.state.fairDiceCollection = JSON.stringify(cleaned.state.fairDiceCollection ?? []);
+    }
+    return cleaned;
+  }
+
+  private gameFromCloud(data: any): Game {
+    const dice = data.state?.fairDiceCollection;
+    if (typeof dice === 'string') {
+      return {...data, state: {...data.state, fairDiceCollection: JSON.parse(dice)}};
+    }
+    return data;
+  }
+
   async syncToCloud(): Promise<void> {
     const uid = this.authService.getUserId();
     if (!uid) return;
 
+    // Uploading before the merge is done would overwrite cloud records that use the same ids
+    if (this.loginSync || localStorage.getItem(PENDING_MERGE_KEY) === uid) {
+      return this.onUserLogin();
+    }
+    await this.upload(uid);
+  }
+
+  private async upload(uid: string): Promise<void> {
     const batch = writeBatch(firestore);
 
     // Sync players
@@ -66,7 +99,7 @@ export class SyncService {
     const games = await db.games.toArray();
     for (const game of games) {
       const docRef = doc(this.getUserCollection('games'), String(game.id));
-      batch.set(docRef, this.cleanForFirestore(game));
+      batch.set(docRef, this.gameToCloud(game));
     }
 
     // Sync rolls
@@ -84,13 +117,11 @@ export class SyncService {
     }
 
     await batch.commit();
+    localStorage.setItem(SYNCED_UID_KEY, uid);
     console.log('Data synced to cloud');
   }
 
-  async syncFromCloud(): Promise<void> {
-    const uid = this.authService.getUserId();
-    if (!uid) return;
-
+  private async syncFromCloud(uid: string): Promise<void> {
     // Fetch players
     const playersSnapshot = await getDocs(query(this.getUserCollection('players')));
     const cloudPlayers: Player[] = [];
@@ -102,7 +133,7 @@ export class SyncService {
     const gamesSnapshot = await getDocs(query(this.getUserCollection('games')));
     const cloudGames: Game[] = [];
     gamesSnapshot.forEach(doc => {
-      cloudGames.push(doc.data() as Game);
+      cloudGames.push(this.gameFromCloud(doc.data()));
     });
 
     // Fetch rolls
@@ -119,24 +150,43 @@ export class SyncService {
       cloudSettings = doc.data() as Settings;
     });
 
-    // Merge with local data (cloud wins for now - simple strategy)
-    if (cloudPlayers.length > 0) {
-      await db.players.clear();
-      await db.players.bulkPut(cloudPlayers);
-    }
+    // Local data that belongs to another account is not merged into this one
+    const syncedUid = localStorage.getItem(SYNCED_UID_KEY);
+    const isOtherAccount = syncedUid !== null && syncedUid !== uid;
+    let changedPlayerIds: number[] = [];
 
-    if (cloudGames.length > 0) {
-      await db.games.clear();
-      await db.games.bulkPut(cloudGames);
-    }
+    await db.transaction('rw', db.players, db.games, db.rolls, db.settings, async () => {
+      if (cloudPlayers.length > 0 || cloudGames.length > 0) {
+        const cloud = {players: cloudPlayers, games: cloudGames, rolls: cloudRolls};
+        const local = isOtherAccount
+          ? {players: [], games: [], rolls: []}
+          : {
+            players: await db.players.toArray(),
+            games: await db.games.toArray(),
+            rolls: await db.rolls.toArray()
+          };
+        const merged = mergeGameData(cloud, local);
+        changedPlayerIds = merged.changedPlayerIds;
 
-    if (cloudRolls.length > 0) {
-      await db.rolls.clear();
-      await db.rolls.bulkPut(cloudRolls);
-    }
+        await db.players.clear();
+        await db.players.bulkPut(merged.players);
+        await db.games.clear();
+        await db.games.bulkPut(merged.games);
+        await db.rolls.clear();
+        await db.rolls.bulkPut(merged.rolls);
+      }
+      if (cloudSettings) {
+        await db.settings.put(cloudSettings, 1);
+      }
+    });
+    localStorage.removeItem(PENDING_MERGE_KEY);
 
-    if (cloudSettings) {
-      await db.settings.put(cloudSettings, 1);
+    // These point at records by id, and the ids may have changed
+    localStorage.removeItem('CatanDice.activeGame');
+    localStorage.removeItem('CatanDice.activePlayer');
+
+    for (const id of changedPlayerIds) {
+      await this.statisticsService.updatePlayerStatsById(id);
     }
 
     console.log('Data synced from cloud');
@@ -160,11 +210,19 @@ export class SyncService {
   }
 
   // Call this when user logs in
-  async onUserLogin(): Promise<void> {
-    // First sync from cloud to get any existing data
-    await this.syncFromCloud();
-    // Then sync local data to cloud (merges new local data)
-    await this.syncToCloud();
+  onUserLogin(): Promise<void> {
+    this.loginSync ??= this.mergeAndUpload().finally(() => this.loginSync = undefined);
+    return this.loginSync;
+  }
+
+  private async mergeAndUpload(): Promise<void> {
+    const uid = this.authService.getUserId() ?? auth.currentUser?.uid;
+    if (!uid) return;
+    localStorage.setItem(PENDING_MERGE_KEY, uid);
+    // First merge the cloud data into the local data
+    await this.syncFromCloud(uid);
+    // Then upload the merged result
+    await this.upload(uid);
   }
 
   // Call this when user logs out

@@ -20,7 +20,7 @@ export class StatisticsService {
 
     const gameList = await db.games
       .filter(x => x.roster.filter(x => x.id === id).length > 0)
-      .toArray();
+      .sortBy('createdOn');
 
     const gamesPlayed = gameList.length;
 
@@ -29,7 +29,7 @@ export class StatisticsService {
     let wonGames = gameList.filter(x => x.winnerId === id);
     gamesWon = wonGames.length;
     fastestWinSeconds = Math.min(...wonGames.map(x => x.duration).values());
-    const secondsPlayed = gameList.filter(x => x.completedOn).map(x => x.duration).reduce((a, b) => a + b);
+    const secondsPlayed = gameList.filter(x => x.completedOn).map(x => x.duration).reduce((a, b) => a + b, 0);
     let lastPlayed = gameList.reverse().at(0)?.createdOn;
 
     // win streak calculation
