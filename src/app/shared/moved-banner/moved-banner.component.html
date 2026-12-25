@@ -1,0 +1,27 @@
+@if (isOldHost && !authService.loading()) {
+  <ion-card class="moved-banner">
+    <ion-card-header>
+      <ion-card-title>We've moved to catan.izzybit.com</ion-card-title>
+    </ion-card-header>
+    <ion-card-content>
+      @if (authService.user()) {
+        <p>Sign in there with the same account and your games will be waiting.</p>
+        @if (isInstalled) {
+          <p>Once you see your games there, install the new app and remove this one.</p>
+        }
+        @if (failed()) {
+          <p role="alert"><strong>Your games couldn't be backed up. Check your connection and try again.</strong></p>
+        }
+        <ion-button [disabled]="moving()" (click)="syncAndMove()">
+          {{ moving() ? 'Backing up...' : 'Go to new site' }}
+        </ion-button>
+      } @else {
+        <p>Played here without an account? Your games are only saved on this device. Sign in here first to bring them along.</p>
+        <p>Otherwise, go straight to <a [href]="newUrl">the new site</a>.</p>
+        @if (!isLoginPage) {
+          <ion-button routerLink="/login">Sign in to keep my games</ion-button>
+        }
+      }
+    </ion-card-content>
+  </ion-card>
+}
