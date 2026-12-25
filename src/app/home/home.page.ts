@@ -25,12 +25,13 @@ import {addIcons} from "ionicons";
 import {checkbox, squareOutline} from "ionicons/icons";
 import {NgIf} from "@angular/common";
 import {Player} from "../shared/types";
+import {MovedBannerComponent} from "../shared/moved-banner/moved-banner.component";
 
 @Component({
   selector: 'app-home',
   templateUrl: 'home.page.html',
   styleUrls: ['home.page.scss'],
-  imports: [IonHeader, IonContent, IonButton, IonRouterLink, RouterLink, IonIcon, IonLabel, IonToolbar, IonTitle, IonBackButton, IonButtons, GameListPage, GameSummaryCardComponent, IonCard, IonCardTitle, IonCardHeader, IonCardContent, NgIf, IonList, IonItem],
+  imports: [IonHeader, IonContent, IonButton, IonRouterLink, RouterLink, IonIcon, IonLabel, IonToolbar, IonTitle, IonBackButton, IonButtons, GameListPage, GameSummaryCardComponent, IonCard, IonCardTitle, IonCardHeader, IonCardContent, NgIf, IonList, IonItem, MovedBannerComponent],
 })
 export class HomePage implements OnInit {
 

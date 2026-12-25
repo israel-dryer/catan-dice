@@ -1,0 +1,19 @@
+.moved-banner {
+  --background: var(--md-tertiaryContainer);
+  --color: var(--md-onTertiaryContainer);
+  border-radius: 8px;
+
+  ion-card-title,
+  ion-card-content,
+  a {
+    color: var(--md-onTertiaryContainer);
+  }
+
+  ion-card-title {
+    font-size: 1.25rem;
+  }
+
+  p {
+    margin-bottom: 0.5rem;
+  }
+}

@@ -18,6 +18,7 @@ import {
 } from '@ionic/angular/standalone';
 import {AuthService} from '../../shared/auth.service';
 import {SyncService} from '../../shared/sync.service';
+import {MovedBannerComponent} from '../../shared/moved-banner/moved-banner.component';
 import {addIcons} from 'ionicons';
 import {logoGoogle} from 'ionicons/icons';
 
@@ -40,7 +41,8 @@ import {logoGoogle} from 'ionicons/icons';
     IonText,
     IonNote,
     IonSpinner,
-    IonIcon
+    IonIcon,
+    MovedBannerComponent
   ]
 })
 export class LoginPage implements OnInit {
